@@ -3,6 +3,7 @@ import ApplicationServices
 import Combine
 import SwiftUI
 import KeyboardShortcuts
+import ServiceManagement
 import BrowserCore
 
 extension KeyboardShortcuts.Name {
@@ -16,6 +17,9 @@ struct SettingsView: View {
     @AppStorage("browserViewMode") private var viewMode = "Mobile"
     @AppStorage(ClipboardSelection.settingKey) private var copyFallback = false
     @State private var hasAccess = AXIsProcessTrusted()
+    /// macOS owns this setting; the person can also change it in System Settings.
+    @State private var loginStatus = SMAppService.mainApp.status
+    @State private var loginError: String?
     /// macOS posts this when the Accessibility list changes. The trust value updates a moment
     /// later, so the check waits briefly.
     private let accessChanged = DistributedNotificationCenter.default()
@@ -30,6 +34,17 @@ struct SettingsView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
             Form {
+                Section {
+                    Toggle("Launch at login", isOn: launchAtLogin)
+                    if loginStatus == .requiresApproval {
+                        LabeledContent("Needs approval") {
+                            Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+                        }
+                    }
+                    if let loginError {
+                        Text(loginError).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Section {
                     LabeledContent("Open or close") {
                         KeyboardShortcuts.Recorder(for: .toggleBrowser)
@@ -70,9 +85,34 @@ struct SettingsView: View {
         }
         .frame(width: 440)
         .fixedSize(horizontal: false, vertical: true)
-        .onAppear { hasAccess = AXIsProcessTrusted() }
+        .onAppear {
+            hasAccess = AXIsProcessTrusted()
+            loginStatus = SMAppService.mainApp.status
+        }
         .onReceive(accessChanged) { _ in hasAccess = AXIsProcessTrusted() }
-        .onReceive(appActivated) { _ in hasAccess = AXIsProcessTrusted() }
+        .onReceive(appActivated) { _ in
+            hasAccess = AXIsProcessTrusted()
+            loginStatus = SMAppService.mainApp.status
+        }
+    }
+
+    /// On while the app is registered, including while it waits for approval.
+    private var launchAtLogin: Binding<Bool> {
+        Binding {
+            loginStatus == .enabled || loginStatus == .requiresApproval
+        } set: { enabled in
+            do {
+                if enabled {
+                    try SMAppService.mainApp.register()
+                } else {
+                    try SMAppService.mainApp.unregister()
+                }
+                loginError = nil
+            } catch {
+                loginError = error.localizedDescription
+            }
+            loginStatus = SMAppService.mainApp.status
+        }
     }
 
     /// The app icon from the bundle (AppIcon.icns), the name, and the version.

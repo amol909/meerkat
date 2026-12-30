@@ -443,6 +443,7 @@ final class BrowserPanel: NSObject, WKNavigationDelegate, NSSearchFieldDelegate,
         web.customUserAgent = userAgent
         web.autoresizingMask = [.width, .height]
         web.navigationDelegate = self
+        web.allowsBackForwardNavigationGestures = true
         web.isHidden = isCollapsed
         content.addSubview(web)
         webView = web
